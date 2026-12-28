@@ -1,0 +1,29 @@
+name: Generar mapas
+on:
+  workflow_dispatch:
+  push: { branches: [main] }
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  mapas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: Vihaan2012-cmyk/Free-Airport-Mapping-DB, ref: 2bd77a054e670da460d0c2f997132859f0f55c8c, path: generador }
+      - uses: actions/cache@v4
+        with: { path: generador/target, key: generador-2bd77a054e670da460d0c2f997132859f0f55c8c }
+      - run: cargo build --release --bin amdbgen --bin amdb-bridge
+        working-directory: generador
+      - name: Generar
+        run: |
+          LISTA=$(grep -v '^#' aeropuertos.txt | tr -s ' \n' ' ')
+          generador/target/release/amdbgen build $LISTA --out out --profile map --no-xplane-install --osm-parallel 1 || true
+          python3 exportar.py out sitio generador/target/release/amdb-bridge $LISTA
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: sitio }
+      - id: pages
+        uses: actions/deploy-pages@v4
