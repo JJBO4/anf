@@ -1,0 +1,14 @@
+# Un codigo ICAO por linea. Al guardar cambios, GitHub regenera los mapas.
+SKBO
+SKCL
+SKCC
+SKIP
+MGGT
+SCEL
+SCCI
+SCTE
+SCBA
+LEMD
+NZAA
+NZWN
+NZQN
