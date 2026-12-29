@@ -2,7 +2,7 @@ name: Generar mapas
 on:
   workflow_dispatch:
     inputs: { limite: { description: "Aeropuertos a generar (0 = todos)", default: "0" } }
-  schedule: [ { cron: "23 4 8 * *" } ]
+  schedule: [ { cron: "23 4 * * 4" } ]
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: false }
 env: { REV: 2bd77a054e670da460d0c2f997132859f0f55c8c }
