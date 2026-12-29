@@ -23,7 +23,7 @@ def dentro_o_cerca(p, anillo, margen):
     return dentro or d <= margen
 
 def validar(capas):
-    """Devuelve (errores, avisos). Un error deja el aeropuerto fuera."""
+    """Devuelve (errores, avisos). Un error deja el aeropuerto fuera. Sin salidas queda el mapa, y el BTV no ofrece salida."""
     err, avi = [], []
     f = lambda c: capas.get(c, {}).get("features", [])
     if len(f("aerodromereferencepoint")) != 1: err.append("falta el punto de referencia")
@@ -48,5 +48,5 @@ def validar(capas):
         if any(dentro_o_cerca(q, (r["geometry"]["coordinates"][0] if r["geometry"]["type"] == "Polygon" else r["geometry"]["coordinates"][0][0]), 30)
                for r in f("runwayelement") for q in (pts[0], pts[-1])): buenas += 1
         else: avi.append(f"salida {n} separada de la pista")
-    if not buenas: err.append("sin salidas utilizables para BTV")
+    if not buenas: avi.append("sin salidas utilizables para BTV")
     return err, avi, buenas
