@@ -3,8 +3,8 @@ Uso: python exportar.py <grupo.txt> <carpeta out> <carpeta sitio> <programa amdb
 import gzip, json, multiprocessing, subprocess, sys, time, urllib.request
 from pathlib import Path
 import shapely
-from completar import calidad, completar, de_red, limpiar, _linea
-from mejoras import mejorar; from salidas import agregar; from validar import puntos, validar
+from completar import calidad, completar, de_red, estricto, _linea
+from mejoras import mejorar; from salidas import agregar; from validar import corregir_largos, puntos, validar
 
 PARTES = ["aerodromereferencepoint,runwayelement,runwayintersection,runwaythreshold,runwaydisplacedarea,stopway,blastpad,paintedcenterline",
           "runwaymarking,runwayshoulder,runwayexitline", "taxiwayelement", "taxiwayshoulder", "apronelement,parkingstandarea",
@@ -38,7 +38,7 @@ def fila(ic, capas):
 def osm_cerca(lon, lat):
     r = []
     for i in ARBOL.query(shapely.box(lon - .08, lat - .06, lon + .08, lat + .06)):
-        n = limpiar(CALLES[i][0])
+        n = estricto(CALLES[i][0])
         if n: r.append(_linea(n, CALLES[i][1]))
     return r
 
@@ -49,7 +49,7 @@ def hacer(tarea):
         if not capas["aerodromereferencepoint"]["features"]: return ic, {"incluido": False, "errores": ["sin datos"]}, None
         fi = fila(ic, capas); osm = osm_cerca(fi["coordinates"]["lon"], fi["coordinates"]["lat"])
         ext = {t["properties"].get("idthr") for t in capas["runwaythreshold"]["features"]}; red = de_red(capas["asrnedge"], ext)
-        topa = {"runwayexitline": capas["runwayexitline"]}
+        corregir_largos(capas); topa = {"runwayexitline": capas["runwayexitline"]}
         try: nuevos = completar(capas, red, osm)
         except Exception as e: nuevos = {"error": repr(e)}
         mej = mejorar(ic, capas, topa); der = agregar(ic, capas, topa, {"features": red}); err, avi, n = validar(capas)

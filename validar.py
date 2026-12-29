@@ -22,6 +22,17 @@ def dentro_o_cerca(p, anillo, margen):
         if (y1 > 0) != (y2 > 0) and 0 < x1 - y1*(x2-x1)/(y2-y1): dentro = not dentro
     return dentro or d <= margen
 
+def corregir_largos(capas):
+    """Usa la longitud dibujada cuando coincide con la distancia entre umbrales y el dato publicado no."""
+    umb = {t["properties"].get("idthr"): puntos(t["geometry"])[0] for t in capas["runwaythreshold"]["features"]}; tramos = {}
+    for r in capas["runwayelement"]["features"]: tramos.setdefault(r["properties"].get("idrwy"), []).append(r)
+    for n, rs in tramos.items():
+        e = n.split(".") if isinstance(n, str) else []
+        if len(e) != 2 or any(x not in umb for x in e): continue
+        pts = [p for r in rs for p in puntos(r["geometry"])]; largo = max(metros(a, b) for a in pts for b in pts); dato = rs[0]["properties"].get("length")
+        if (not isinstance(dato, (int, float)) or abs(dato - largo) > max(60, .03 * largo)) and .8 * largo < metros(umb[e[0]], umb[e[1]]) <= 1.01 * largo:
+            for r in rs: r["properties"]["length"] = round(largo, 1)
+
 def validar(capas):
     """Devuelve (errores, avisos). Un error deja el aeropuerto fuera. Sin salidas queda el mapa, y el BTV no ofrece salida."""
     err, avi = [], []

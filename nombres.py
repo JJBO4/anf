@@ -11,7 +11,7 @@ def proyeccion(lat0):
 def lineas_por_nombre(capas, m):
     """Lineas centrales en metros, agrupadas por nombre."""
     r = {}
-    for f in capas["taxiwayguidanceline"]["features"] + capas.get("_red", {}).get("features", []):
+    for f in (capas.get("_lineas") or capas["taxiwayguidanceline"])["features"]:
         n = (f["properties"].get("idlin") or "").strip()
         if n and f["geometry"]["type"] == "LineString" and len(f["geometry"]["coordinates"]) > 1:
             r.setdefault(n, []).append(m(shape(f["geometry"])))
