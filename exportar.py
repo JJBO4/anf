@@ -60,7 +60,7 @@ def hacer(tarea):
             except Exception as e: cal = {"error": repr(e)}
             pruebas.append((c, nuevos, mej, der, cal))
         for o in ordenes: probar(o)
-        notas = [p[4].get("osm") for p in pruebas]; mejor = 1 if (notas[1] or 0) > (notas[0] or 0) + 2 else 0
+        notas = [p[4].get("osm") for p in pruebas]; mejor = 0 if notas[0] is not None and notas[0] > (notas[1] or 0) + 2 else 1  # la red acierta mas que las lineas pintadas (95 frente a 92 de mediana)
         if notas[mejor] is not None and notas[mejor] < 90 and cubre(capas, red, osm):
             probar(("osm", "red", "guias") if mejor else ("osm", "guias", "red")); notas.append(pruebas[2][4].get("osm"))
             if (notas[2] or 0) > notas[mejor]: mejor = 2

@@ -47,5 +47,5 @@ def _candidatas(capas):
 
 def mejorar(ic, capas, topa):
     """Agrega salidas y corrige nombres. Ante un error deja el mapa como estaba y lo anota en el informe."""
-    try: return {"salidas": agregar(ic, capas, topa, {"features": _candidatas(capas)}), "calles": dividir(capas)}
+    try: return {"salidas": agregar(ic, capas, topa, {"features": _candidatas(capas) + _candidatas({**capas, "_lineas": None})}), "calles": dividir(capas)}
     except Exception as e: return {"error": repr(e)}
