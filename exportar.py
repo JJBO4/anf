@@ -2,7 +2,7 @@
 Uso: python exportar.py <carpeta out> <carpeta sitio> <programa amdb-bridge> ICAO..."""
 import json, subprocess, sys, time, urllib.request
 from pathlib import Path
-from validar import puntos, validar; from salidas import agregar
+from validar import puntos, validar; from salidas import agregar; from mejoras import mejorar
 
 PARTES = ["aerodromereferencepoint,runwayelement,runwayintersection,runwaythreshold,runwaydisplacedarea,stopway,blastpad,paintedcenterline",
           "runwaymarking,runwayshoulder,runwayexitline", "taxiwayelement", "taxiwayshoulder", "apronelement,parkingstandarea",
@@ -35,13 +35,13 @@ def main(out, sitio, bridge, *icaos):
             if not (Path(out) / ic / "manifest.json").exists(): informe[ic] = {"incluido": False, "errores": ["no se genero"]}; continue
             partes = {n: get(f"{ic}?projection=EPSG:4326&format=geojson&include={n}") for n in PARTES}
             topa = get(f"{ic}?projection=EPSG:4326&format=geojson&include={TOPA}")
-            capas = {k: v for p in partes.values() for k, v in p.items()}
+            capas = {k: v for p in partes.values() for k, v in p.items()}; mejoras = mejorar(ic, capas, topa)
             nuevas = agregar(ic, capas, topa, json.loads((Path(out) / ic / "asrnedge.geojson").read_text("utf-8"))); err, avi, n = validar(capas)
             archivos = {**partes, "topa": topa}
             datos = {k: json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode() for k, v in archivos.items()}
             mb = sum(map(len, datos.values())) / 1e6
             if mb > MAX_MB: err.append(f"pesa {mb:.1f} MB; limite {MAX_MB}")
-            informe[ic] = {"incluido": not err, "salidas_btv": n, "MB": round(mb, 2), "errores": err, "avisos": avi, "derivadas": nuevas}
+            informe[ic] = {"incluido": not err, "salidas_btv": n, "MB": round(mb, 2), "errores": err, "avisos": avi, "derivadas": nuevas, "mejoras": mejoras}
             if err: continue
             (sitio / ic).mkdir(exist_ok=True)
             for k, b in datos.items(): (sitio / ic / k).write_bytes(b)
