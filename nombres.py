@@ -32,15 +32,15 @@ def _dividir(pol, dentro):
     zona = {}
     for c, celda in zip(puntos, celdas.geoms): zona.setdefault(dueno[c], []).append(celda)
     piezas = [(n, p) for n, cs in zona.items() for p in _partes(unary_union(cs).intersection(pol))]
-    grandes = [[n, p] for n, p in piezas if p.area >= 150]
+    grandes = [[n, p] for n, p in piezas if p.area >= 400]
     if not grandes: return []
     for n, p in piezas:  # un retazo suelto se une a la pieza con la que comparte mas borde
-        if p.area >= 150: continue
+        if p.area >= 400: continue
         j = max(range(len(grandes)), key=lambda i: grandes[i][1].buffer(.05).intersection(p.buffer(.05)).area)
         u = unary_union([grandes[j][1], p])
         if u.geom_type == "Polygon": grandes[j][1] = u
         else: grandes.append([n, p])
-    limpias = shapely.coverage_simplify([p for _, p in grandes], 0.4)
+    limpias = shapely.coverage_simplify([p for _, p in grandes], 4, simplify_boundary=False); grandes = [[n, p] for (n, _), p in zip(grandes, limpias)]; limpias = shapely.coverage_simplify([p for _, p in grandes], 0.4)
     return [(n, q) for (n, _), g in zip(grandes, limpias) for q in _partes(g)]
 
 def dividir(capas):
@@ -52,7 +52,7 @@ def dividir(capas):
     for f in fs:
         pol = shapely.make_valid(m(shape(f["geometry"])))
         dentro = {n: l.intersection(pol) for n, l in lineas.items() if l.intersects(pol)}
-        dentro = {n: l for n, l in dentro.items() if l.length > 12}
+        dentro = {n: l for n, l in dentro.items() if l.length > 12}; dentro = {n: unary_union([x for x in getattr(l, "geoms", [l]) if x.geom_type == "LineString"]) for n, l in dentro.items()}
         res = _dividir(pol, dentro) if len(dentro) > 1 else []
         if not res:
             if len(dentro) == 1 and next(iter(dentro.values())).length > 25: f["properties"]["idlin"] = next(iter(dentro))
