@@ -1,27 +1,57 @@
 name: Generar mapas
 on:
   workflow_dispatch:
-  push: { branches: [main] }
+    inputs: { limite: { description: "Aeropuertos a generar (0 = todos)", default: "0" } }
+  schedule: [ { cron: "23 4 8 * *" } ]
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: false }
+env: { REV: 2bd77a054e670da460d0c2f997132859f0f55c8c }
 jobs:
-  mapas:
+  preparar:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { repository: Vihaan2012-cmyk/Free-Airport-Mapping-DB, ref: 2bd77a054e670da460d0c2f997132859f0f55c8c, path: generador }
+        with: { repository: Vihaan2012-cmyk/Free-Airport-Mapping-DB, ref: "${{ env.REV }}", path: generador }
       - uses: actions/cache@v4
-        with: { path: generador/target, key: generador-2bd77a054e670da460d0c2f997132859f0f55c8c }
+        with: { path: generador/target, key: "generador-${{ env.REV }}" }
       - run: cargo build --release --bin amdbgen --bin amdb-bridge
         working-directory: generador
-      - name: Generar
-        run: |
-          LISTA=$(grep -v '^#' aeropuertos.txt | tr -s ' \n' ' ')
-          generador/target/release/amdbgen build $LISTA --out out --profile map --no-xplane-install --osm-parallel 1 || true
-          pip install -q --break-system-packages shapely==2.1.2 && python3 exportar.py out sitio generador/target/release/amdb-bridge $LISTA
+      - run: echo "MES=$(date +%Y%m)" >> $GITHUB_ENV
+      - uses: actions/cache@v4
+        with: { path: calles.json.gz, key: "calles-${{ env.MES }}" }
+      - run: test -s calles.json.gz || python3 calles.py calles.json.gz
+      - run: |
+          python3 lista.py 20 ${{ inputs.limite || 0 }}
+          generador/target/release/amdbgen build $(grep -v '^#' aeropuertos.txt | tr -s ' \n' ' ') --out out --profile map --no-xplane-install --osm-parallel 1 || true
+          cp generador/target/release/amdb-bridge . && tar cf comun.tar grupos out calles.json.gz amdb-bridge
+      - uses: actions/upload-artifact@v4
+        with: { name: comun, path: comun.tar, retention-days: 1 }
+  grupo:
+    needs: preparar
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy: { fail-fast: false, matrix: { n: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: comun }
+      - run: |
+          tar xf comun.tar && pip install -q --break-system-packages shapely==2.1.2
+          python3 exportar.py grupos/${{ matrix.n }}.txt out sitio ./amdb-bridge calles.json.gz
+          tar cf g${{ matrix.n }}.tar -C sitio .
+      - uses: actions/upload-artifact@v4
+        with: { name: "g${{ matrix.n }}", path: "g${{ matrix.n }}.tar", retention-days: 1 }
+  publicar:
+    needs: grupo
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "g*", path: partes }
+      - run: python3 unir.py partes sitio
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: sitio }
