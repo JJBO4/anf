@@ -21,7 +21,7 @@ jobs:
         run: |
           LISTA=$(grep -v '^#' aeropuertos.txt | tr -s ' \n' ' ')
           generador/target/release/amdbgen build $LISTA --out out --profile map --no-xplane-install --osm-parallel 1 || true
-          python3 exportar.py out sitio generador/target/release/amdb-bridge $LISTA
+          pip install -q --break-system-packages shapely==2.1.2 && python3 exportar.py out sitio generador/target/release/amdb-bridge $LISTA
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: sitio }
