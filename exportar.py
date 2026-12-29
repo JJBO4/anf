@@ -1,9 +1,9 @@
 """Convierte aeropuertos en los archivos que pide el ND, corrige nombres, agrega salidas y valida cada uno.
 Uso: python exportar.py <grupo.txt> <carpeta out> <carpeta sitio> <programa amdb-bridge> <calles.json.gz>"""
-import gzip, json, multiprocessing, subprocess, sys, time, urllib.request
+import copy, gzip, json, multiprocessing, subprocess, sys, time, urllib.request
 from pathlib import Path
 import shapely
-from completar import calidad, completar, de_red, estricto, _linea
+from completar import calidad, completar, cubre, de_red, estricto, limpiar_osm, _linea
 from mejoras import mejorar; from salidas import agregar; from validar import corregir_largos, puntos, validar
 
 PARTES = ["aerodromereferencepoint,runwayelement,runwayintersection,runwaythreshold,runwaydisplacedarea,stopway,blastpad,paintedcenterline",
@@ -16,6 +16,7 @@ LEE = {"aerodromereferencepoint": "idarpt iata name elev", "taxiwayelement": "id
        "serviceroad": "", "blastpad": "idrwy", "stopway": "idrwy", "paintedcenterline": "idthr"}
 TOPA = {"runwayelement": "idrwy length width centroid", "asrnnode": "idthr idnetwrk nodetype"}
 FINAS = {"runwayelement", "runwaythreshold", "runwayexitline", "paintedcenterline", "runwaydisplacedarea", "aerodromereferencepoint"}
+CAMBIAN = {"taxiwayelement", "taxiwayguidanceline", "runwayexitline", "taxiwayholdingposition"}
 API = "http://127.0.0.1:8770/v1/"; MAX_MB = 8
 CALLES = ARBOL = None
 
@@ -40,7 +41,7 @@ def osm_cerca(lon, lat):
     for i in ARBOL.query(shapely.box(lon - .08, lat - .06, lon + .08, lat + .06)):
         n = estricto(CALLES[i][0])
         if n: r.append(_linea(n, CALLES[i][1]))
-    return r
+    return limpiar_osm(r)
 
 def hacer(tarea):
     ic, sitio = tarea
@@ -49,12 +50,21 @@ def hacer(tarea):
         if not capas["aerodromereferencepoint"]["features"]: return ic, {"incluido": False, "errores": ["sin datos"]}, None
         fi = fila(ic, capas); osm = osm_cerca(fi["coordinates"]["lon"], fi["coordinates"]["lat"])
         ext = {t["properties"].get("idthr") for t in capas["runwaythreshold"]["features"]}; red = de_red(capas["asrnedge"], ext)
-        corregir_largos(capas); topa = {"runwayexitline": capas["runwayexitline"]}
-        try: nuevos = completar(capas, red, osm)
-        except Exception as e: nuevos = {"error": repr(e)}
-        mej = mejorar(ic, capas, topa); der = agregar(ic, capas, topa, {"features": red}); err, avi, n = validar(capas)
-        try: cal = calidad(capas, osm)
-        except Exception as e: cal = {"error": repr(e)}
+        corregir_largos(capas); ordenes = [("guias", "red", "osm"), ("red", "guias", "osm")]; pruebas = []
+        def probar(orden):
+            c = {k: copy.deepcopy(v) if k in CAMBIAN else v for k, v in capas.items()}; rr = copy.deepcopy(red); t = {"runwayexitline": c["runwayexitline"]}
+            try: nuevos = completar(c, rr, osm, orden)
+            except Exception as e: nuevos = {"error": repr(e)}
+            mej = mejorar(ic, c, t); der = agregar(ic, c, t, {"features": rr})
+            try: cal = calidad(c, osm)
+            except Exception as e: cal = {"error": repr(e)}
+            pruebas.append((c, nuevos, mej, der, cal))
+        for o in ordenes: probar(o)
+        notas = [p[4].get("osm") for p in pruebas]; mejor = 1 if (notas[1] or 0) > (notas[0] or 0) + 2 else 0
+        if notas[mejor] is not None and notas[mejor] < 90 and cubre(capas, red, osm):
+            probar(("osm", "red", "guias") if mejor else ("osm", "guias", "red")); notas.append(pruebas[2][4].get("osm"))
+            if (notas[2] or 0) > notas[mejor]: mejor = 2
+        capas, nuevos, mej, der, cal = pruebas[mejor]; cal["notas"] = notas; err, avi, n = validar(capas)
         datos = {p: {k: ligera(capas[k], k, LEE[k]) for k in p.split(",")} for p in PARTES}
         datos["topa"] = {k: ligera(capas[k], k, v) for k, v in TOPA.items()} | {k: ligera(capas[k], k, LEE[k]) for k in ("runwaythreshold",)} | {"runwayexitline": {"type": "FeatureCollection", "features": []}}
         datos = {k: json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode() for k, v in datos.items()}; kb = sum(map(len, datos.values())) // 1000

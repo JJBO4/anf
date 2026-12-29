@@ -1,5 +1,5 @@
 """Mide pistas y salidas para descartar aeropuertos con datos incoherentes."""
-import math
+import math, re
 
 def puntos(g):
     def rec(c):
@@ -24,6 +24,8 @@ def dentro_o_cerca(p, anillo, margen):
 
 def corregir_largos(capas):
     """Usa la longitud dibujada cuando coincide con la distancia entre umbrales y el dato publicado no."""
+    pis = capas["runwayelement"]; con = [r for r in pis["features"] if re.fullmatch(r"\d\d?[LCRTGWS]?\.\d\d?[LCRTGWS]?", str(r["properties"].get("idrwy")))]
+    if con: pis["features"] = con  # una pista sin nombre no sirve si hay otra con nombre
     umb = {t["properties"].get("idthr"): puntos(t["geometry"])[0] for t in capas["runwaythreshold"]["features"]}; tramos = {}
     for r in capas["runwayelement"]["features"]: tramos.setdefault(r["properties"].get("idrwy"), []).append(r)
     for n, rs in tramos.items():

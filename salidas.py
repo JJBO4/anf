@@ -16,6 +16,7 @@ def agregar(ic, capas, topa, red):
         ends = pista.split(".")
         if len(ends) != 2 or any(e not in umb for e in ends): continue
         (ax, ay), (bx, by) = xy(umb[ends[0]]), xy(umb[ends[1]]); largo = math.hypot(bx - ax, by - ay)
+        if largo < 100: continue
         ux, uy = (bx - ax) / largo, (by - ay) / largo
         def eje(c):  # distancia a lo largo y al costado del eje
             x, y = xy(c); return (x - ax) * ux + (y - ay) * uy, (y - ay) * ux - (x - ax) * uy

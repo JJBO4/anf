@@ -25,7 +25,7 @@ def de_red(red, extremos):
 def estricto(n):
     """Nombre de OpenStreetMap con forma de calle de rodaje; descarta 'Parallel', 'GATE-2' y similares."""
     n = limpiar(n); n = re.sub(r"^([A-Z]+)-(\d+[A-Z]?)$", r"\1\2", n) if n else None
-    return n if n and re.fullmatch(r"[A-Z]{1,3}\d{0,3}[A-Z]?|\d{1,2}[A-Z]?", n) and not n.startswith("GAT") else None
+    return n if n and re.fullmatch(r"[A-Z]{1,2}\d{0,3}[A-Z]?|[A-Z]{3}\d{1,2}|\d{1,2}[A-Z]?", n) and not n.startswith("GAT") else None
 
 def _pares(fs, m): return [(f["properties"]["idlin"], m(shape(f["geometry"]))) for f in fs if f["properties"].get("idlin") and f["geometry"]["type"] == "LineString" and len(f["geometry"]["coordinates"]) > 1]
 
@@ -35,39 +35,37 @@ def _votos(l, lineas, arbol, ancho):
         k = lineas[i][0]; v[k] = v.get(k, 0) + lineas[i][1].intersection(franja).length
     return v
 
-def comparar(a, b):
-    """Que parte de las lineas b, donde corren junto a las lineas a, lleva el mismo nombre. Devuelve (porcentaje, metros, diferencias, nombres de a que nunca coinciden)."""
-    if not a or not b: return None, 0, [], set()
-    arbol = shapely.STRtree([l for _, l in a]); bien = total = 0; dif, vistos, buenos = {}, set(), set()
-    for n, l in b:
-        v = _votos(l, a, arbol, 8)
-        if not v: continue
-        k = max(v, key=v.get); t = min(v[k], l.length)
-        if t < 15: continue
-        total += t; vistos.add(k)
-        if v.get(n, 0) > .5 * t: bien += t; buenos.add(n)
-        else: dif[f"{k}>{n}"] = dif.get(f"{k}>{n}", 0) + t
-    return (round(100 * bien / total) if total > 300 else None), round(total), sorted(dif, key=dif.get, reverse=True)[:6], vistos - buenos
+def limpiar_osm(osm):
+    """Los numeros solos suelen ser puestos; valen como calles solo si son la mayoria (Rusia, por ejemplo)."""
+    n = {f["properties"]["idlin"] for f in osm}; d = {x for x in n if x[0].isdigit()}
+    return osm if 2 * len(d) > len(n) else [f for f in osm if f["properties"]["idlin"] not in d]
 
-def completar(capas, red, osm):
-    """Reune en capas['_lineas'] la mejor linea con nombre para cada tramo y corrige guias, salidas y red. Devuelve un resumen."""
+def falsos(a, b):
+    """Nombres del mapa (a) que OpenStreetMap (b) contradice en 200 m o mas y no confirma en ningun punto."""
+    if not a or len({n for n, _ in b}) < 3: return set()
+    arbol = shapely.STRtree([l for _, l in a]); mal, bien = {}, set()
+    for n, l in b:
+        v = _votos(l, a, arbol, 10)
+        if n in v: bien.add(n)
+        elif v: k = max(v, key=v.get); mal[k] = mal.get(k, 0) + min(v[k], l.length)
+    return {k for k, x in mal.items() if x >= 200 and k not in bien}
+
+def completar(capas, red, osm, orden):
+    """Reune en capas['_lineas'] una linea con nombre para cada tramo, segun el orden de fuentes, y corrige guias, salidas y red. Devuelve un resumen."""
     originales = [f["properties"].get("idlin") for f in capas["runwayexitline"]["features"]]
     for k in ("taxiwayelement", "taxiwayguidanceline", "runwayexitline", "taxiwayholdingposition"):
         for f in capas[k]["features"]: f["properties"]["idlin"] = limpiar(f["properties"].get("idlin"))
     m, g = proyeccion(capas["aerodromereferencepoint"]["features"][0]["geometry"]["coordinates"][1]); guias = capas["taxiwayguidanceline"]["features"]
-    propias, deosm = _pares(guias, m) + _pares(red, m), _pares(osm, m); acuerdo, junto, dif, falsos = comparar(propias, deosm)
-    # Si OpenStreetMap cubre bien el aeropuerto y contradice al mapa, manda OpenStreetMap; si coinciden, manda el mapa.
-    manda = bool(acuerdo is not None and acuerdo < 85 and junto > 800 and len({n for n, _ in deosm}) >= 3 and sum(l.length for _, l in deosm) > .4 * sum(l.length for _, l in propias))
-    if manda:  # nombres que OpenStreetMap contradice en todo el aeropuerto
-        for f in guias + red + capas["taxiwayelement"]["features"] + capas["taxiwayholdingposition"]["features"]:
-            if f["properties"].get("idlin") in falsos: f["properties"]["idlin"] = None
+    fuera = falsos(_pares(guias, m) + _pares(red, m), _pares(osm, m)); manda = orden[0] != "guias"
+    for f in guias + red + capas["taxiwayelement"]["features"] + capas["taxiwayholdingposition"]["features"]:
+        if f["properties"].get("idlin") in fuera: f["properties"]["idlin"] = None
     lineas = []
-    for fuente in ([deosm, _pares(guias, m), _pares(red, m)] if manda else [_pares(guias, m), _pares(red, m), deosm]):
+    for fuente in [_pares({"guias": guias, "red": red, "osm": osm}[o], m) for o in orden]:
         ya = shapely.union_all([l.buffer(15, quad_segs=2) for _, l in lineas]) if lineas else None
         for n, l in fuente:
             resto = l.difference(ya) if ya else l
             lineas += [(n, x) for x in getattr(resto, "geoms", [resto]) if x.geom_type == "LineString" and (x.length > 20 or not ya)]
-    res = {"manda": "osm" if manda else "mapa", "acuerdo": acuerdo, "diferencias": dif, "guias": 0, "salidas": 0}
+    res = {"manda": orden[0], "falsos": sorted(fuera), "guias": 0, "salidas": 0}
     if not lineas:
         for f, n in zip(capas["runwayexitline"]["features"], originales): f["properties"]["idlin"] = n
         return res
@@ -109,3 +107,8 @@ def calidad(capas, osm):
     propias = [(f["properties"]["idlin"], m(shape(f["geometry"]))) for f in (capas.get("_lineas") or capas["taxiwayguidanceline"])["features"] if f["properties"].get("idlin")]
     area = sum(x.area for x in gs); conn = sum(x.area for f, x in zip(pol, gs) if f["properties"].get("idlin"))
     return {"coincide": medir(propias), "osm": medir([(f["properties"]["idlin"], m(shape(f["geometry"]))) for f in osm if len(f["geometry"]["coordinates"]) > 1]), "con_nombre": round(100 * conn / area) if area else 0}
+
+def cubre(capas, red, osm):
+    """OpenStreetMap sirve como fuente principal si nombra tres calles o mas y al menos la mitad de lo que nombra el mapa."""
+    m, _ = proyeccion(capas["aerodromereferencepoint"]["features"][0]["geometry"]["coordinates"][1]); l = lambda fs: sum(x.length for _, x in _pares(fs, m))
+    return len({f["properties"]["idlin"] for f in osm}) >= 3 and l(osm) > 800 and l(osm) > .5 * max(l(red), l(capas["taxiwayguidanceline"]["features"]))
